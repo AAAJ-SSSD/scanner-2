@@ -174,7 +174,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let PIN = '', scanner = null, busy = false, lastText = '', lastAt = 0, stats = null, recent = [];
+let PIN = '', scanner = null, busy = false, lastText = '', lastAt = 0, quietUntil = 0, stats = null, recent = [];
 
 const SVG = {
   ok:   '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -278,11 +278,21 @@ function resumeCam() { try { scanner && scanner.start(); } catch (e) {} }
 
 async function onScan(text) {
   const now = Date.now();
-  if (busy || (text === lastText && now - lastAt < 4000)) return;
+  // ignore scans just after a result closes, and the same code for 10 s (it is often still in view)
+  if (busy || now < quietUntil || (text === lastText && now - lastAt < 10000)) return;
   busy = true; lastText = text; lastAt = now;
   pauseCam(); $('#camMsg').textContent = 'Checking…';
-  try { showPreview(await api({ api: 'preview', t: text })); }
-  catch (e) { showPreview({ ok: false, reason: 'ERROR', message: e.message }); }
+  try { showPreview(Object.assign(await api({ api: 'preview', t: text }), { scanned: text })); }
+  catch (e) { showPreview({ ok: false, reason: 'ERROR', message: e.message, scanned: text }); }
+}
+
+// Shows what the camera read, so a wrong or foreign code can be told apart from a real ticket.
+function scannedNote(text) {
+  const id = u => { const m = String(u).match(/\/macros\/s\/([^/]+)\//); return m ? m[1] : ''; };
+  const other = id(text) && id(API_URL) && id(text) !== id(API_URL);
+  return '<div class="note" style="word-break:break-all">' +
+    (other ? '<b>This ticket was made by a different ticket-system link than the one this scanner uses.</b><br>' : '') +
+    'Scanned: ' + esc(text.length > 140 ? text.slice(0, 140) + '…' : text) + '</div>';
 }
 
 // ---- result sheet: preview → Admit
@@ -302,6 +312,7 @@ function showPreview(r) {
   } else {
     tone = 'ok'; title = 'Valid ticket'; canAdmit = true;
   }
+  if (!r.ok && r.scanned) extra += scannedNote(r.scanned);
   if (r.ok && r.type === 'Kid' && canAdmit) extra += '<div class="note">Check the child looks under 10.</div>';
 
   let html = '<div class="status ' + tone + '">' + SVG[tone] + '<span>' + esc(title) + '</span></div>';
@@ -344,7 +355,7 @@ async function admit(r) {
 }
 
 function closeSheet() {
-  $('#sheetWrap').hidden = true; busy = false; $('#camMsg').textContent = 'Ready to scan'; resumeCam();
+  $('#sheetWrap').hidden = true; busy = false; quietUntil = Date.now() + 1500; $('#camMsg').textContent = 'Ready to scan'; resumeCam();
 }
 
 function buzz(good) {

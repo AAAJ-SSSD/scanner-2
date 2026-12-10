@@ -56,7 +56,7 @@
   .cam{height:260px;border-radius:18px;overflow:hidden;background:#1d1816;position:relative;flex:none}
   #reader{width:100%;height:100%}
   #reader video{width:100%!important;height:100%!important;object-fit:cover}
-  .cam .box{position:absolute;left:50%;top:50%;width:180px;height:180px;transform:translate(-50%,-50%);border:4px solid #fff;border-radius:18px;pointer-events:none}
+  .cam .box{position:absolute;left:50%;top:50%;width:200px;height:200px;transform:translate(-50%,-50%);border:4px solid #fff;border-radius:18px;pointer-events:none}
   .cam .msg{position:absolute;bottom:10px;left:0;right:0;text-align:center;color:#f2e6dd;font-size:14px;font-weight:600;text-shadow:0 1px 3px #000;pointer-events:none}
   .camErr{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#ffd7c9;font-size:14px;line-height:1.5}
 
@@ -241,8 +241,19 @@ function drawRecent() {
 
 // ---- camera
 function startCamera() {
-  scanner = new Html5Qrcode('reader');
-  scanner.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 180, height: 180 } }, onScan, () => {})
+  scanner = new Html5Qrcode('reader', {
+    formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],          // QR only = faster
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true },   // phone's built-in reader (Android)
+    verbose: false,
+  });
+  scanner.start(
+    { facingMode: 'environment' },
+    {
+      fps: 15,
+      qrbox: (w, h) => { const s = Math.floor(Math.min(w, h) * 0.8); return { width: s, height: s }; },  // big scan area
+      videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },  // sharper picture
+    },
+    onScan, () => {})
     .catch(() => {
       $('#camErr').hidden = false;
       $('#camErr').innerHTML = 'Camera could not start.<br>Allow camera access for this site in the browser settings, then reload.<br>Meanwhile use <b>Search booking</b>.';

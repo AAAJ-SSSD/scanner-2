@@ -250,7 +250,8 @@ function startCamera() {
     { facingMode: 'environment' },
     {
       fps: 15,
-      qrbox: (w, h) => { const s = Math.floor(Math.min(w, h) * 0.8); return { width: s, height: s }; },  // big scan area
+      // No qrbox: the whole camera picture is searched. The video is cropped by CSS (object-fit: cover),
+      // so a qrbox would not line up with the white frame on screen and codes inside it were missed.
       videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },  // sharper picture
     },
     onScan, () => {})

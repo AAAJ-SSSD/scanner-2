@@ -8,7 +8,11 @@
 <!-- ============ SETTING: paste your Apps Script web app link (ends with /exec) ============ -->
 <script>const API_URL = 'https://script.google.com/macros/s/AKfycbzvKDgcE5m1kceq7cEfZAWpUjV-WE9DHmB8h2wmrOesnWb9l3K-JXhR4xGUw4K7im0fNw/exec';</script>
 <!-- ====================================================================================== -->
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<!-- QR reader: works well on iPhone (uses the phone's built-in reader when it has one) -->
+<script type="module">
+  import QrScanner from 'https://unpkg.com/qr-scanner@1.4.2/qr-scanner.min.js';
+  window.QrScanner = QrScanner;
+</script>
 <style>
   :root{--ink:#2b1a14;--muted:#6b5d55;--line:#efe3d6;--bg:#faf5ee;--brand:#9b2a1c;--brand-d:#7a1f14;
         --ok:#0f8a4c;--ok-d:#0b6b3a;--err:#c62828;--warn:#b35c00}
@@ -54,8 +58,7 @@
 
   /* camera */
   .cam{height:260px;border-radius:18px;overflow:hidden;background:#1d1816;position:relative;flex:none}
-  #reader{width:100%;height:100%}
-  #reader video{width:100%!important;height:100%!important;object-fit:cover}
+  #reader{width:100%;height:100%;object-fit:cover;display:block}
   .cam .box{position:absolute;left:50%;top:50%;width:200px;height:200px;transform:translate(-50%,-50%);border:4px solid #fff;border-radius:18px;pointer-events:none}
   .cam .msg{position:absolute;bottom:10px;left:0;right:0;text-align:center;color:#f2e6dd;font-size:14px;font-weight:600;text-shadow:0 1px 3px #000;pointer-events:none}
   .camErr{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#ffd7c9;font-size:14px;line-height:1.5}
@@ -128,7 +131,7 @@
     </div>
 
     <div class="cam">
-      <div id="reader"></div>
+      <video id="reader" playsinline muted></video>
       <div class="box" aria-hidden="true"></div>
       <div class="msg" id="camMsg">Ready to scan</div>
       <div class="camErr" id="camErr" hidden></div>
@@ -240,28 +243,38 @@ function drawRecent() {
 }
 
 // ---- camera
-function startCamera() {
-  scanner = new Html5Qrcode('reader', {
-    formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],          // QR only = faster
-    experimentalFeatures: { useBarCodeDetectorIfSupported: true },   // phone's built-in reader (Android)
-    verbose: false,
-  });
-  scanner.start(
-    { facingMode: 'environment' },
-    {
-      fps: 15,
-      // No qrbox: the whole camera picture is searched. The video is cropped by CSS (object-fit: cover),
-      // so a qrbox would not line up with the white frame on screen and codes inside it were missed.
-      videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },  // sharper picture
+async function startCamera() {
+  const fail = () => {
+    $('#camErr').hidden = false;
+    $('#camErr').innerHTML = 'Camera could not start.<br>Allow camera access for this site in the browser settings, then reload.<br>Meanwhile use <b>Search booking</b>.';
+  };
+  for (let i = 0; !window.QrScanner && i < 50; i++) await new Promise(r => setTimeout(r, 100));  // wait for the reader to load
+  if (!window.QrScanner) return fail();
+  const video = $('#reader');
+  scanner = new QrScanner(video, res => onScan(res.data), {
+    preferredCamera: 'environment',
+    maxScansPerSecond: 15,
+    returnDetailedScanResult: true,
+    // Search the middle of the camera picture (what staff see inside the white frame), at good detail.
+    calculateScanRegion: v => {
+      const size = Math.round(Math.min(v.videoWidth, v.videoHeight) * 0.85);
+      const d = Math.min(size, 800);
+      return { x: Math.round((v.videoWidth - size) / 2), y: Math.round((v.videoHeight - size) / 2),
+               width: size, height: size, downScaledWidth: d, downScaledHeight: d };
     },
-    onScan, () => {})
-    .catch(() => {
-      $('#camErr').hidden = false;
-      $('#camErr').innerHTML = 'Camera could not start.<br>Allow camera access for this site in the browser settings, then reload.<br>Meanwhile use <b>Search booking</b>.';
-    });
+  });
+  try { await scanner.start(); } catch (e) { return fail(); }
+  // Zoom in a little: big iPhones cannot focus closer than ~20 cm, so this lets staff hold the phone
+  // farther away and still get a large, sharp code. Ignored on phones that do not support zoom.
+  try {
+    const track = video.srcObject.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.zoom) await track.applyConstraints({ advanced: [{ zoom: Math.min(2, caps.zoom.max) }] });
+    if (caps.focusMode && caps.focusMode.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+  } catch (e) {}
 }
-function pauseCam() { try { scanner.pause(true); } catch (e) {} }
-function resumeCam() { try { scanner.resume(); } catch (e) {} }
+function pauseCam() { try { scanner && scanner.pause(); } catch (e) {} }
+function resumeCam() { try { scanner && scanner.start(); } catch (e) {} }
 
 async function onScan(text) {
   const now = Date.now();
